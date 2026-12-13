@@ -2,7 +2,7 @@
     "name": "PropChainsHelper",
     "author": "M. Falda",
     "license-name": "GPL-2.0+",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "namemsg": "propChainsHelper",
     "descriptionmsg": "propChainsHelper-desc",
     "requires": {
