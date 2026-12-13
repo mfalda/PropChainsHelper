@@ -5,7 +5,13 @@
     "version": "0.1.0",
     "namemsg": "propChainsHelper",
     "descriptionmsg": "propChainsHelper-desc",
-    "manifest_version": 1,
+    "requires": {
+        "MediaWiki": ">= 1.43.0",
+        "extensions": {
+            "SemanticMediaWiki": "*"
+        }
+    },
+    "manifest_version": 2,
     "MessagesDirs": {
         "PropChainsHelper": [ "i18n" ]
     },
@@ -33,12 +39,6 @@
                 "propChainsHelper-desc",
                 "special-propChainsHelper-title",
                 "special-propChainsHelper-intro"
-            ],
-            "dependencies": [
-            ],
-		    "targets": [
-			    "mobile",
-			    "desktop"
             ]
         }
     },
@@ -47,9 +47,6 @@
     },
     "ExtensionMessagesFiles": {
         "PropChainsHelperAlias": "PropChainsHelper.alias.php"
-    },
-    "Hooks": {
-        "ResourceLoaderTestModules": [ "PropChainsHelperHooks::onResourceLoaderTestModules" ]
     },
     "type": "other"
 }

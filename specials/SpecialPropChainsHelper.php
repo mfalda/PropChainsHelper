@@ -5,8 +5,18 @@
  * @file
  * @ingroup Extensions
  */
+
+use MediaWiki\Html\Html;
+use MediaWiki\Xml\Xml;
+
 class SpecialPropChainsHelper extends SpecialPage
 {
+	/** @var string */
+	private $category = '';
+
+	/** @var string */
+	private $params = '';
+
 	public function __construct()
 	{
 		parent::__construct( 'propChainsHelper' );
@@ -23,115 +33,120 @@ class SpecialPropChainsHelper extends SpecialPage
 
 		$this->setHeaders();
 
-		$out->setPageTitle( $this->msg( 'special-propChainsHelper-title' ) );
+		$out->setPageTitleMsg( $this->msg( 'special-propChainsHelper-title' ) );
 		$out->addWikiMsg( 'special-propChainsHelper-intro' );
-		$this->getOutput()->addModules( 'ext.smw.autocomplete.property' );
+		$out->addModules( 'ext.smw.autocomplete.property' );
 		$out->addModules( 'ext.propChainsHelper' );
 
-		$this->doSpecialPropChainsHelper($out);
+		$this->doSpecialPropChainsHelper( $out );
 	}
 
 	/**
 	 * Do the actual display and logic of Special:PropChainsHelper.
+	 *
+	 * @param OutputPage $out
 	 */
-	function doSpecialPropChainsHelper($out)
+	function doSpecialPropChainsHelper( $out )
 	{
-		global $ctqProps;
-
 		$request = $this->getRequest();
 
 		$this->category = $request->getText( 'cat' );
 		$this->params = $request->getText( 'params' );
 
-		// check for CSRF
-		/*$user = $this->getUser();
-		if ( !$user->matchEditToken( $request->getVal( 'token' ) ) ) {
-			$out->addWikiMsg( 'sessionfailure' );
-			return;
-		}*/
-
-		MWDebug::init();
-
 		$this->showForm();
 
-		if ($this->category !== '') {
-			$sepF = '%0A';
-			$ret = Xml::openElement('p');
-			$base_domain = SpecialPage::getTitleFor( 'Ask' );
-			$elems = array_map(function ($x) {
-				return trim($x);
-			}, explode(',', $this->params));
-			$criteria = array_filter($elems, function ($x) {
-				return (strpos($x, '=') > 0 || strpos($x, '>') > 0 || strpos($x, '<') > 0);
-			});
-			$printouts = array_filter($elems, function ($x) {
-				return (!strpos($x, '=') && !strpos($x, '>') && !strpos($x, '<'));
-			});
-			$criteria = implode($sepF , $this->completeChains($this->category, $criteria, true));
-			$printouts = implode($sepF, $this->completeChains($this->category, $printouts, false));
-			// e.g.: http://localhost/wiki/Special:Ask?q=[[Category:Experiments]]%0A[[Start+date::%E2%89%A51950]][[Start+date::%E2%89%A41960]]&po=?ID%20Experimental%20code%0A?Project%0A?Topic%0A?Start%20date%0A?End%20date%0A?Animal%20permit%0A?Project%20Manager&p[mainlabel]=ID&eq=yes
-			$url = $base_domain->getLocalURL();
-			$sep = strpos($url, '?') !== false ? '&' : '?';
-			$url .= $sep . "q=[[Category:" . $this->category . "]]%0A$criteria&po=$printouts";
-			$ret .= '<button onclick="window.location.href=\'' . $url . '\'">Run query</button><hr />';
-			$ret .= Xml::closeElement('p');
-			$out->addHTML($ret);
-//			$out->addHTML("Elems: " . print_r($ctqProps, true));
-			$out->addHTML("<br/>Criteria: " . str_replace($sepF, ',', $criteria));
-			$out->addHTML("<br/>Printouts: " . str_replace($sepF, ',', $printouts));
+		if ( $this->category === '' ) {
+			return;
 		}
+
+		$elems = array_map( 'trim', explode( ',', $this->params ) );
+		$criteria = array_filter( $elems, function ( $x ) {
+			return ( strpos( $x, '=' ) > 0 || strpos( $x, '>' ) > 0 || strpos( $x, '<' ) > 0 );
+		} );
+		$printouts = array_filter( $elems, function ( $x ) {
+			return ( !strpos( $x, '=' ) && !strpos( $x, '>' ) && !strpos( $x, '<' ) );
+		} );
+		$criteria = implode( "\n", $this->completeChains( $this->category, $criteria, true ) );
+		$printouts = implode( "\n", $this->completeChains( $this->category, $printouts, false ) );
+
+		// e.g.: Special:Ask?q=[[Category:Experiments]] [[Start date::≥1950]][[Start date::≤1960]]&po=?ID ?Project&p[mainlabel]=ID&eq=yes
+		$url = SpecialPage::getTitleFor( 'Ask' )->getLocalURL( [
+			'q' => '[[Category:' . $this->category . "]]\n" . $criteria,
+			'po' => $printouts,
+		] );
+
+		$out->addHTML(
+			Html::rawElement( 'p', [],
+				Html::element( 'button', [
+					'type' => 'button',
+					'onclick' => 'window.location.href=' . json_encode( $url ),
+				], 'Run query' ) .
+				Html::element( 'hr' )
+			) .
+			Html::element( 'br' ) . 'Criteria: ' . htmlspecialchars( str_replace( "\n", ',', $criteria ) ) .
+			Html::element( 'br' ) . 'Printouts: ' . htmlspecialchars( str_replace( "\n", ',', $printouts ) )
+		);
 	}
 
 	/**
 	 * Add chains to items
-	*/
-	function completeChains($category, $items, $crit)
+	 *
+	 * @param string $category the category the query starts from
+	 * @param string[] $items properties (printouts) or criteria like "Property>=5"
+	 * @param bool $crit true if $items are criteria, false if they are printouts
+	 * @return string[]
+	 */
+	function completeChains( $category, $items, $crit )
 	{
-        global $pchPropLevels, $pchCatLevels, $pchLinkProps;
+		global $pchPropLevels, $pchCatLevels, $pchLinkProps;
 
-        $res = [];
-        foreach ($items as $item) {
-            if ($crit) {
-                    $elems = preg_split("/([<>~!=]+)/", $item, 2, PREG_SPLIT_DELIM_CAPTURE);
-                    $item = trim($elems[0]);
-                    $rest = $elems[1] . $elems[2];
-                    $rest = str_replace('<=', '≤', $rest);
-                    $rest = str_replace('>=', '≥', $rest);
-                    $rest = str_replace('<', '<', $rest);
-                    $rest = str_replace('>', '>', $rest);
-                    $rest = str_replace('<>', '!', $rest);
-                    $rest = str_replace('~', '~', $rest);
-                    $rest = str_replace('!~', '!~', $rest);
-                    $rest = str_replace('=', '', $rest);
-            }
-            $from = $pchCatLevels[$category];
-            $item = str_replace('_', ' ', $item);
-            $pl = $pchPropLevels[$item];
-            $chainNum = $pl[0];
-	    $to = $pl[1];
-            if ($from === $to)
-                $chains = '';
-            else if ($from > $to) {
-                $chains = [];
-                for ($i = $from; $i > $to; $i--)
-                    $chains[] = $pchLinkProps[$chainNum][$i];
-                $chains = implode('.', $chains);
-            }
-            else { // $from < $to
-                $chains = [];
-                for ($i = $from; $i < $to; $i++)
-                    $chains[] = '-' . $pchLinkProps[$chainNum][$i];
-                    $chains = implode('.', $chains);
-            }
-            if ($chains !== '' && strpos($item, $chains) === false)
-                $item = str_replace($item, $chains . '.' . $item, $item);
-            if ($crit)
-                $res[] = "[[$item::$oper$rest]]";
-            else
-                $res[] =  $item;
-        }
+		$res = [];
+		foreach ( $items as $item ) {
+			$rest = '';
+			if ( $crit ) {
+				// split "Property<operator>value" keeping the operator
+				$elems = preg_split( '/([<>~!=]+)/', $item, 2, PREG_SPLIT_DELIM_CAPTURE );
+				$item = trim( $elems[0] );
+				$rest = ( $elems[1] ?? '' ) . ( $elems[2] ?? '' );
+				$rest = str_replace( '<=', '≤', $rest );
+				$rest = str_replace( '>=', '≥', $rest );
+				$rest = str_replace( '<>', '!', $rest );
+				$rest = str_replace( '=', '', $rest );
+			}
+			$item = str_replace( '_', ' ', $item );
 
-        return $res;
+			$from = $pchCatLevels[$category] ?? null;
+			$pl = $pchPropLevels[$item] ?? null;
+			if ( $from === null || $pl === null ) {
+				// unknown category or property: leave it unchanged
+				$res[] = $crit ? "[[$item::$rest]]" : $item;
+				continue;
+			}
+			$chainNum = $pl[0];
+			$to = $pl[1];
+
+			$chains = '';
+			if ( $from > $to ) {
+				$links = [];
+				for ( $i = $from; $i > $to; $i-- ) {
+					// the link between level $i - 1 and level $i is stored at index $i - 1
+					$links[] = $pchLinkProps[$chainNum][$i - 1] ?? '';
+				}
+				$chains = implode( '.', $links );
+			} elseif ( $from < $to ) {
+				$links = [];
+				for ( $i = $from; $i < $to; $i++ ) {
+					$links[] = '-' . ( $pchLinkProps[$chainNum][$i] ?? '' );
+				}
+				$chains = implode( '.', $links );
+			}
+			if ( $chains !== '' && strpos( $item, $chains ) === false ) {
+				$item = $chains . '.' . $item;
+			}
+			$res[] = $crit ? "[[$item::$rest]]" : $item;
+		}
+
+		return $res;
 	}
 
 	function showForm()
@@ -149,22 +164,21 @@ class SpecialPropChainsHelper extends SpecialPage
 					'method' => 'post'
 				]
 			) . "\n" .
-			Html::hidden( 'pchDomains', json_encode($pchDomains), ['id' => 'pchDomains'] ) .
-			Html::hidden( 'token', $out->getUser()->getEditToken() )
+			Html::hidden( 'pchDomains', json_encode( $pchDomains ?? [] ), [ 'id' => 'pchDomains' ] ) .
+			Html::hidden( 'token', $this->getUser()->getEditToken() )
 		);
 
 		$out->addHTML(
-			Xml::openElement('p') .
-			Xml::label( 'Category ', 'cat-label', [ 'for' => 'cat' ] ) .
-			//Xml::inputLabel( 'Property', 'property', 'smw-property-input', 20, 'property' ) . ' ' .
-			Xml::input( 'cat', 20, $this->category, [ 'id' => 'cat', 'class' => 'awesome' ] ) .
+			Xml::openElement( 'p' ) .
+			Html::label( 'Category ', 'cat', [ 'id' => 'cat-label' ] ) .
+			Html::input( 'cat', $this->category, 'text', [ 'id' => 'cat', 'class' => 'awesome', 'size' => 20 ] ) .
 			Xml::closeElement( 'p' ) .
-		    Xml::openElement('p') . 
-			Xml::label( 'Parameters ', 'params-label', [ 'for' => 'param'] ) .
+			Xml::openElement( 'p' ) .
+			Html::label( 'Parameters ', 'params', [ 'id' => 'params-label' ] ) .
 			'<br/>' .
-			Xml::textarea( 'params', $this->params, 10, 5, []) .
+			Html::textarea( 'params', $this->params, [ 'id' => 'params', 'rows' => 10, 'cols' => 5 ] ) .
 			Xml::closeElement( 'p' ) .
-			Xml::submitButton( 'Prepare semantic query' ) .
+			Html::submitButton( 'Prepare semantic query' ) .
 			Xml::closeElement( 'form' )
 		);
 		$out->addModules( 'ext.propChainsHelper' );
@@ -172,11 +186,10 @@ class SpecialPropChainsHelper extends SpecialPage
 
 	/**
 	 * @inheritDoc
-	*/
+	 */
 	protected function getGroupName()
 	{
 		return 'other';
 	}
 
 }
-

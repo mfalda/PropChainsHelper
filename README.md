@@ -20,7 +20,8 @@ https://www.mediawiki.org/wiki/Extension:PropChainsHelper
 # Requirements
 
 This version of the Property Chains Helper extension requires
-MediaWiki 1.34 or higher.
+MediaWiki 1.43 or higher and Semantic MediaWiki (tested with
+MediaWiki 1.47 and Semantic MediaWiki 7.4).
 
 # Installation
 
